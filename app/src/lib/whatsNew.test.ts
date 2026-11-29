@@ -88,22 +88,22 @@ describe("post-update modal lifecycle", () => {
   it("shows once after an in-app update and remembers notes when reopened from Settings", () => {
     const s = memStorage();
     expect(checkJustUpdated("0.0.12", s)).toBeNull();
-    rememberPendingUpdate("0.0.13", "- Faster shaping: Lower CPU overhead on busy lines.", s);
+    rememberPendingUpdate("9.9.9", "- Faster shaping: Lower CPU overhead on busy lines.", s);
 
-    // Relaunched on 0.0.13
-    const data = checkJustUpdated("0.0.13", s);
+    // Relaunched on 9.9.9 (an uncurated version, so updater notes are parsed).
+    const data = checkJustUpdated("9.9.9", s);
     expect(data).not.toBeNull();
-    expect(data?.version).toBe("0.0.13");
+    expect(data?.version).toBe("9.9.9");
     expect(data?.items[0]?.title).toBe("Faster shaping");
     expect(data?.items[0]?.icon).toBe("boost");
 
     // User clicks "Got it"
-    markUpdateSeen("0.0.13", s);
-    expect(checkJustUpdated("0.0.13", s)).toBeNull();
+    markUpdateSeen("9.9.9", s);
+    expect(checkJustUpdated("9.9.9", s)).toBeNull();
 
-    // Reopening from Settings → About still remembers 0.0.13's updater notes.
-    const reopened = notesForVersion("0.0.13", undefined, s);
-    expect(reopened.version).toBe("0.0.13");
+    // Reopening from Settings → About still remembers 9.9.9's updater notes.
+    const reopened = notesForVersion("9.9.9", undefined, s);
+    expect(reopened.version).toBe("9.9.9");
     expect(reopened.items[0]?.title).toBe("Faster shaping");
     expect(reopened.items[0]?.body).toBe("Lower CPU overhead on busy lines.");
   });

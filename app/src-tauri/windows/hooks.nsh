@@ -70,10 +70,11 @@
   ${EndIf}
 !macroend
 
-; After files are copied: register (or update) the service to run the
-; exe in $INSTDIR, which also creates C:\ProgramData\SnailNet with its
-; ACLs, then start it. The finish page launches the app, whose first run
-; turns on "Start with Windows" for that user.
+; After files are copied: register (or update) the service as manual
+; (on-demand) to run the exe in $INSTDIR, which also creates
+; C:\ProgramData\SnailNet with its ACLs, then start it for this session.
+; The finish page launches the app, which asks once whether to start with
+; Windows (and starts the service on demand whenever it opens).
 !macro NSIS_HOOK_POSTINSTALL
   DetailPrint "Registering the ${SNAILNET_SERVICE} service..."
   nsExec::ExecToLog '"$INSTDIR\snailnet-service.exe" install'

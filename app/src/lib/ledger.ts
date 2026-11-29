@@ -40,6 +40,8 @@ export interface Member {
   target: Target;
   name: string;
   bps: number;
+  /** Moving now, or paused briefly between bursts (steady.ts). */
+  live: boolean;
   /** Unrecognised traffic: can't get a slice. */
   fixed: boolean;
   /** Keeps asking for more than it gets (waiting.ts). */
@@ -60,6 +62,8 @@ export interface Slice {
   /** What the slice keeps for it on a busy line, or null (not shaping). */
   kept: number | null;
   status: Status;
+  /** Moving now, or paused briefly between bursts (steady.ts). */
+  live: boolean;
   /** Moving now, or only just gone quiet (steady.ts): keep it in view. */
   active: boolean;
   /** Everything else only: its apps, busiest first. */
@@ -116,12 +120,18 @@ export function membersOf(
     const bps = Math.max(0, f.bps - toSites);
     const fixed = f.family === UNKNOWN_FAMILY;
     const wants = !fixed && waiting.includes(f.family);
-    if (bps < QUIET_BPS && !f.held && !wants) continue;
+    // When a site rule (e.g. YouTube) accounts for the browser's traffic,
+    // don't inherit the family's live/held flags as a 0 Mbps ghost row.
+    const coveredBySite = toSites > 0 && bps < QUIET_BPS && toSites >= f.bps * 0.5;
+    const isLive = bps >= QUIET_BPS || (!coveredBySite && f.live === true);
+    const isHeld = !coveredBySite && f.held === true;
+    if (!isLive && !isHeld && !wants) continue;
     out.push({
       key: `family:${f.family}`,
       target,
       name: appLabel(f.name, f.family),
       bps,
+      live: isLive,
       fixed,
       waiting: wants,
     });
@@ -155,6 +165,7 @@ export function ledger(
       : share === null
         ? { kind: "free" }
         : status(bps, kept, busy, tick);
+    const sliceLive = bps >= QUIET_BPS || tick?.live === true;
     return {
       key: `${r.target.kind}:${r.target.id.toLowerCase()}`,
       rule: i,
@@ -166,7 +177,8 @@ export function ledger(
       bps,
       kept,
       status: st,
-      active: bps >= QUIET_BPS || tick?.held === true,
+      live: sliceLive,
+      active: sliceLive || tick?.held === true,
       members: [],
       ink: ink++ % 6,
     };
@@ -176,6 +188,7 @@ export function ledger(
   const otherTick = classTick(dir, OTHER_CLASS);
   const otherBps = otherTick?.bps ?? 0;
   const otherKept = keptOf(otherShare);
+  const otherLive = otherBps >= QUIET_BPS || otherTick?.live === true;
   slices.push({
     key: "other",
     rule: -1,
@@ -187,7 +200,8 @@ export function ledger(
     bps: otherBps,
     kept: otherKept,
     status: status(otherBps, otherKept, busy, otherTick),
-    active: otherBps >= QUIET_BPS || otherTick?.held === true,
+    live: otherLive,
+    active: otherLive || otherTick?.held === true,
     members: membersOf(dir, rules, waiting),
     ink: -1,
   });
@@ -227,7 +241,7 @@ export interface Glance {
   detail: string;
 }
 
-type Who = { name: string; bps: number; slice: Slice; member: Member | null };
+type Who = { name: string; bps: number; live: boolean; slice: Slice; member: Member | null };
 
 /** Left waiting: a slice using all of it and wanting more, or an app in
  *  Everything else the waiting rule caught. */
@@ -240,18 +254,20 @@ function isWaiting(w: Who): boolean {
 function everyoneIn(l: Ledger): Who[] {
   const other = l.slices[l.slices.length - 1];
   const everyone: Who[] = [
-    ...l.slices.filter((s) => s.target !== null).map((s) => ({ name: s.name, bps: s.bps, slice: s, member: null })),
+    ...l.slices
+      .filter((s) => s.target !== null)
+      .map((s) => ({ name: s.name, bps: s.bps, live: s.live, slice: s, member: null })),
     ...(other?.members ?? [])
       .filter((m) => !m.fixed)
-      .map((m) => ({ name: m.name, bps: m.bps, slice: other as Slice, member: m })),
-  ].filter((w) => w.bps >= QUIET_BPS || w.member?.waiting === true);
+      .map((m) => ({ name: m.name, bps: m.bps, live: m.live, slice: other as Slice, member: m })),
+  ].filter((w) => w.live || w.member?.waiting === true);
   return everyone.sort((a, b) => b.bps - a.bps);
 }
 
 /** The busiest app or slice's name (the glance's "who uses the most"),
  *  or null when nobody is moving data. */
 export function top(l: Ledger): string | null {
-  return everyoneIn(l).find((w) => w.bps >= QUIET_BPS)?.name ?? null;
+  return everyoneIn(l).find((w) => w.live)?.name ?? null;
 }
 
 /** The sentence at the top: who uses the most, and whether that's a
@@ -259,7 +275,7 @@ export function top(l: Ledger): string | null {
 export function glance(l: Ledger, lineBps: number | null): Glance {
   const other = l.slices[l.slices.length - 1];
   const everyone = everyoneIn(l);
-  const lead = everyone.find((w) => w.bps >= QUIET_BPS);
+  const lead = everyone.find((w) => w.live);
   if (!lead) return { title: t("glance.quiet.title"), detail: t("glance.quiet.body") };
 
   if (!l.busy) {

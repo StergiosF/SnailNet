@@ -31,6 +31,20 @@ const LAST_NOTES_KEY = "snailnet.lastUpdateNotes";
 
 /** Curated, plain-English highlights per version (shown in the post-update modal). */
 export const RELEASE_NOTES: Record<string, ReleaseNote[]> = {
+  "0.0.13": [
+    {
+      icon: "power",
+      tone: "jade",
+      title: "Start with Windows truly stops everything",
+      body: "The background SnailNet service now starts on demand with the app, so turning Start with Windows off keeps snailnet-service from running at boot.",
+    },
+    {
+      icon: "now",
+      tone: "sky",
+      title: "Steadier active app list",
+      body: "Apps with light or intermittent traffic stay steadily listed across brief pauses instead of blinking on and off, while one-tick background pings stay out of the way.",
+    },
+  ],
   "0.0.12": [
     {
       icon: "boost",

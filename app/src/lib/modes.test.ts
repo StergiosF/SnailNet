@@ -170,6 +170,18 @@ describe("users", () => {
     expect(idle(ledger(rules, busy(), label))).toEqual([]);
   });
 
+  it("keeps a live app in view during brief pauses between bursts", () => {
+    const pausing: DirStats = {
+      shaped_bps: 23 * M,
+      classes: [{ name: "everything else", bps: 0.02 * M, drops: 0, queued_bytes: 0, live: true }],
+      families: [{ family: "discord", name: "Discord", bps: 0.02 * M, unidentified_bps: 0, live: true }],
+      sites: [],
+    };
+    const l = ledger(rules, pausing, label);
+    expect(users(l, null, label).map((x) => x.name)).toEqual(["Discord"]);
+    expect(idle(l)).toEqual([]);
+  });
+
   it("keeps a busy boosted one that falls past the cut", () => {
     const u = users(ledger(rules, busy(), label), { target: { kind: "family", id: "brave" } }, label, 2);
     expect(u.map((x) => x.name)).toEqual(["Steam", "Brave"]);

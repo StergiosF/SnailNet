@@ -108,13 +108,11 @@ pub fn autostart_ask(app: AppHandle) -> bool {
             .is_ok_and(|dir| needs_asking(&dir))
 }
 
-/// The user's answer: turn autostart on (or leave it off) and never ask
-/// again, even if the registry write fails (Settings then shows the truth).
+/// The user's answer: turn autostart on or off and never ask again, even if
+/// the registry write fails (Settings then shows the truth).
 #[tauri::command]
 pub fn autostart_answer(app: AppHandle, on: bool) -> bool {
-    if on {
-        let _ = set(&app, true);
-    }
+    let _ = set(&app, on);
     if let Ok(dir) = app.path().app_config_dir() {
         mark_asked(&dir);
     }

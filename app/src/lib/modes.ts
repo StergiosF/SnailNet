@@ -178,9 +178,10 @@ export function users(
   // what moves now.
   const line = l.shaped ?? l.total;
   const part = (bps: number) => (line > 0 ? Math.min(1, bps / line) : 0);
+  const calling = (u: { target: Target }) => inCall(u.target, calls, true);
   for (const s of l.slices) {
     if (s.target !== null) {
-      if (s.active) {
+      if (s.live || (s.active && calling({ target: s.target }))) {
         out.push({
           key: s.key,
           target: s.target,
@@ -197,6 +198,7 @@ export function users(
     }
     for (const m of s.members) {
       if (m.fixed) continue;
+      if (!m.live && !m.waiting && !calling(m)) continue;
       out.push({
         key: m.key,
         target: m.target,
@@ -211,11 +213,10 @@ export function users(
     }
   }
   out.sort((a, b) => b.bps - a.bps || a.name.localeCompare(b.name));
-  const calling = (u: User) => inCall(u.target, calls, true);
   // Nothing is using the internet (the glance says so): what steady.ts
-  // still holds in view at a trickle isn't "using your internet", or the
-  // page would contradict its own heading (seen 2026-11-20). Those go to
-  // idle() instead; an app left waiting or in a call stays.
+  // still holds in its idle tail isn't "using your internet", or the page
+  // would contradict its own heading (seen 2026-11-20). Those go to idle()
+  // instead; an app left waiting or in a call stays.
   const pool = top(l) === null ? out.filter((u) => u.waiting || calling(u)) : out;
   const shown = pool.slice(0, max);
   // An app in a call stays in view however little it moves (a voice call
@@ -260,10 +261,12 @@ export function idle(l: Ledger): { key: string; target: Target; name: string }[]
   const out: { key: string; target: Target; name: string; bps: number }[] = [];
   for (const s of l.slices) {
     if (s.target !== null) {
-      if (s.active && s.bps < QUIET_BPS) out.push({ key: s.key, target: s.target, name: s.name, bps: s.bps });
+      if (s.active && !s.live && s.bps < QUIET_BPS) {
+        out.push({ key: s.key, target: s.target, name: s.name, bps: s.bps });
+      }
       continue;
     }
-    for (const m of s.members) if (!m.fixed && !m.waiting && m.bps < QUIET_BPS) out.push(m);
+    for (const m of s.members) if (!m.fixed && !m.waiting && !m.live && m.bps < QUIET_BPS) out.push(m);
   }
   return out
     .sort((a, b) => b.bps - a.bps || a.name.localeCompare(b.name))

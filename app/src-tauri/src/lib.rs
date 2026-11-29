@@ -406,8 +406,6 @@ pub fn run() {
         .manage(shared.clone())
         .manage(icon::Icons::default())
         .setup(move |app| {
-            // A stopped SnailNet comes back as the app opens (no prompt).
-            service_start::start_if_stopped();
             // Before the tray, so its "Start with Windows" check is current.
             autostart::setup(app);
             tray::setup(app)?;
@@ -423,6 +421,12 @@ pub fn run() {
             std::thread::Builder::new()
                 .name("service-link".into())
                 .spawn(move || {
+                    // A stopped on-demand SnailNet service comes back as the app
+                    // opens (no prompt), before the first pipe connect attempt.
+                    service_start::start_if_stopped_blocking();
+                    if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        return;
+                    }
                     let version = env!("CARGO_PKG_VERSION");
                     bridge::run(
                         || Client::connect_with(PIPE_NAME, version, &[]),

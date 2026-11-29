@@ -205,7 +205,9 @@ export interface ClassTick {
   bps: number;
   drops: number;
   queued_bytes: number;
-  /** UI only (steady.ts): quiet just now, still listed for a few seconds. */
+  /** UI only (steady.ts): moving now or paused briefly between bursts. */
+  live?: boolean;
+  /** UI only (steady.ts): quiet just now, still listed in the idle tail. */
   held?: boolean;
 }
 
@@ -218,7 +220,9 @@ export interface FamilyTick {
   queued_bytes?: number;
   /** Times CoDel or the queue limit acted on it since the last tick. */
   acted?: number;
-  /** UI only (steady.ts): quiet just now, still listed for a few seconds. */
+  /** UI only (steady.ts): moving now or paused briefly between bursts. */
+  live?: boolean;
+  /** UI only (steady.ts): quiet just now, still listed in the idle tail. */
   held?: boolean;
 }
 

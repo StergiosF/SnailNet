@@ -4,9 +4,9 @@
   // a line each with its priority, what it's sure of when your internet is
   // busy, and what it uses now. Apps that only use spare speed are counted
   // in a sentence. Changing any of it is the Split page's job.
-  import { mbps } from "../format";
+  import { mbps, rowMbps } from "../format";
   import { t } from "../i18n";
-  import { names, QUIET_BPS, type Ledger, type Slice } from "../ledger";
+  import { names, type Ledger, type Slice } from "../ledger";
   import { modeName } from "../modes";
   import { service } from "../service.svelte";
   import { ui } from "../ui.svelte";
@@ -62,8 +62,8 @@
             <li>
               <span class="dot" style:background={s.target === null ? "var(--stone-1)" : color(s)}></span>
               <span class="n">{t("share.row", { name: s.name, pct: pct(s) })}<small>{sub(s)}</small></span>
-              {#if s.bps >= QUIET_BPS}
-                <span class="r num" aria-live="off">{mbps(s.bps)}<small>{t("share.now")}</small></span>
+              {#if s.live}
+                <span class="r num" aria-live="off">{rowMbps(s.bps)}<small>{t("share.now")}</small></span>
               {:else}
                 <span class="r idle">{t("share.idle")}</span>
               {/if}

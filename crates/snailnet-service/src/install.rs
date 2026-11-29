@@ -1,13 +1,15 @@
 //! `install` / `uninstall` (PLAN.md §17.1). Both need Administrator.
 //!
 //! Install registers the service `SnailNet` to run this exe as LocalSystem,
-//! started automatically at boot, with recovery actions *restart after 5 s,
-//! restart after 30 s, then stop* (also on a non-crash failure exit), an
-//! unrestricted service SID, lets signed-in users start (only start) it,
-//! and creates the protected data folder. Running
-//! it again updates the registration in place (for upgrades).
+//! started on demand (manual) so the "Start with Windows" setting controls
+//! whether SnailNet launches at login, with recovery actions *restart after
+//! 5 s, restart after 30 s, then stop* (also on a non-crash failure exit),
+//! an unrestricted service SID, lets signed-in users start (only start) it,
+//! and creates the protected data folder. Running it again updates the
+//! registration in place (for upgrades).
 
 use std::ffi::OsString;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -28,20 +30,17 @@ fn is_missing(e: &windows_service::Error) -> bool {
     matches!(e, windows_service::Error::Winapi(io) if io.raw_os_error() == Some(NO_SUCH_SERVICE))
 }
 
-pub fn install() -> Result<()> {
-    let exe = std::env::current_exe().context("finding this exe's path")?;
-    let manager = ServiceManager::local_computer(
-        None::<&str>,
-        ServiceManagerAccess::CONNECT | ServiceManagerAccess::CREATE_SERVICE,
-    )
-    .context("opening the service manager (run this as Administrator)")?;
-    let info = ServiceInfo {
+fn service_info(exe: PathBuf) -> ServiceInfo {
+    ServiceInfo {
         name: OsString::from(SERVICE_NAME),
         display_name: OsString::from(DISPLAY_NAME),
         service_type: ServiceType::OWN_PROCESS,
-        start_type: ServiceStartType::AutoStart,
+        // Manual start: the tray app starts the service on demand without UAC
+        // (USERS_MAY_START_SDDL), so turning "Start with Windows" off keeps
+        // both the app and snailnet-service from running at startup.
+        start_type: ServiceStartType::OnDemand,
         error_control: ServiceErrorControl::Normal,
-        executable_path: exe.clone(),
+        executable_path: exe,
         launch_arguments: vec![OsString::from("service")],
         // WinDivert sits on the Base Filtering Engine and the TCP/IP stack:
         // start after them, never racing them at boot.
@@ -51,7 +50,17 @@ pub fn install() -> Result<()> {
             .collect(),
         account_name: None, // LocalSystem
         account_password: None,
-    };
+    }
+}
+
+pub fn install() -> Result<()> {
+    let exe = std::env::current_exe().context("finding this exe's path")?;
+    let manager = ServiceManager::local_computer(
+        None::<&str>,
+        ServiceManagerAccess::CONNECT | ServiceManagerAccess::CREATE_SERVICE,
+    )
+    .context("opening the service manager (run this as Administrator)")?;
+    let info = service_info(exe.clone());
     // START too: ChangeServiceConfig2 refuses SC_ACTION_RESTART recovery
     // actions without it (ERROR_ACCESS_DENIED).
     let access = ServiceAccess::QUERY_CONFIG | ServiceAccess::CHANGE_CONFIG | ServiceAccess::START;
@@ -92,7 +101,6 @@ pub fn install() -> Result<()> {
         .context("setting recovery actions")?;
     service.set_failure_actions_on_non_crash_failures(true)?;
     service.set_config_service_sid_info(ServiceSidType::Unrestricted)?;
-    service.set_delayed_auto_start(false)?;
     // Signed-in users may start it (not stop or change it), so the app can
     // bring back a stopped SnailNet without a UAC prompt.
     snailnet_win::service::set_dacl(SERVICE_NAME, snailnet_win::service::USERS_MAY_START_SDDL)
@@ -145,4 +153,18 @@ pub fn uninstall(remove_data: bool) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn service_registers_as_on_demand_not_autostart() {
+        let info = service_info(PathBuf::from(
+            r"C:\Program Files\SnailNet\snailnet-service.exe",
+        ));
+        assert_eq!(info.start_type, ServiceStartType::OnDemand);
+        assert_eq!(info.launch_arguments, vec![OsString::from("service")]);
+    }
 }

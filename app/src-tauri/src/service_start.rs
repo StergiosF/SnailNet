@@ -5,11 +5,13 @@
 //! SnailNet` through the UAC prompt (for installs older than 0.0.5). The
 //! bridge reconnects by itself once the service answers.
 
+use std::time::{Duration, Instant};
+
 use serde::Serialize;
 use windows::Win32::System::Services::{
-    CloseServiceHandle, ControlService, OpenSCManagerW, OpenServiceW, SC_MANAGER_CONNECT,
-    SERVICE_CONTROL_STOP, SERVICE_QUERY_STATUS, SERVICE_START, SERVICE_STATUS, SERVICE_STOP,
-    StartServiceW,
+    CloseServiceHandle, ControlService, OpenSCManagerW, OpenServiceW, QueryServiceStatus,
+    SC_MANAGER_CONNECT, SERVICE_CONTROL_STOP, SERVICE_QUERY_STATUS, SERVICE_START,
+    SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STOP, StartServiceW,
 };
 use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
@@ -52,16 +54,38 @@ fn installed() -> bool {
 /// ERROR_SERVICE_ALREADY_RUNNING.
 const ALREADY_RUNNING: u32 = 1056;
 
+/// Maximum time startup waits for SCM to finish transitioning out of
+/// `SERVICE_START_PENDING` (after `svc.rs` has bound the IPC pipe).
+const START_WAIT_TIMEOUT: Duration = Duration::from_secs(5);
+const START_POLL_INTERVAL: Duration = Duration::from_millis(50);
+
 /// Starts the service without elevation. Works when the installer granted
 /// users the right to start it; fails with access denied on older installs,
-/// and with "does not exist" in a dev build.
-fn start_plain() -> windows::core::Result<()> {
+/// and with "does not exist" in a dev build. When `wait_ready` is true and
+/// this call kicked off a start, waits briefly until SCM leaves
+/// `SERVICE_START_PENDING` so the pipe is already bound before connecting.
+fn start_plain(wait_ready: bool) -> windows::core::Result<()> {
     // SAFETY: plain Win32 calls; every handle opened here is closed here.
     unsafe {
         let scm = OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT)?;
-        let result = match OpenServiceW(scm, &HSTRING::from(SERVICE_NAME), SERVICE_START) {
+        let access = if wait_ready {
+            SERVICE_START | SERVICE_QUERY_STATUS
+        } else {
+            SERVICE_START
+        };
+        let result = match OpenServiceW(scm, &HSTRING::from(SERVICE_NAME), access) {
             Ok(svc) => {
                 let r = StartServiceW(svc, None);
+                if wait_ready && r.is_ok() {
+                    let deadline = Instant::now() + START_WAIT_TIMEOUT;
+                    let mut status = SERVICE_STATUS::default();
+                    while Instant::now() < deadline
+                        && QueryServiceStatus(svc, &mut status).is_ok()
+                        && status.dwCurrentState == SERVICE_START_PENDING
+                    {
+                        std::thread::sleep(START_POLL_INTERVAL);
+                    }
+                }
                 let _ = CloseServiceHandle(svc);
                 r
             }
@@ -76,11 +100,12 @@ fn start_plain() -> windows::core::Result<()> {
 }
 
 /// On app start: if SnailNet is installed but stopped, start it, quietly.
+/// Runs synchronously so the bridge thread can wait until SCM reports the
+/// service running (and its IPC pipe bound) before its first connect attempt,
+/// avoiding a brief "not running" flash when starting an on-demand service.
 /// Whatever fails just leaves the not-running notice and its button.
-pub fn start_if_stopped() {
-    std::thread::spawn(|| {
-        let _ = start_plain();
-    });
+pub fn start_if_stopped_blocking() {
+    let _ = start_plain(true);
 }
 
 /// ERROR_SERVICE_NOT_ACTIVE.
@@ -130,7 +155,7 @@ pub async fn start_service() -> StartOutcome {
         if !installed() {
             return StartOutcome::NotInstalled;
         }
-        if start_plain().is_ok() {
+        if start_plain(false).is_ok() {
             return StartOutcome::Asked;
         }
         let sc_path = HSTRING::from(sc_exe_path().as_os_str());

@@ -9,7 +9,7 @@
   // hides on Escape and when it loses focus (tray.rs).
   import { getCurrentWindow, Window } from "@tauri-apps/api/window";
   import { onMount, untrack } from "svelte";
-  import { mbps, targetLabel } from "../format";
+  import { mbps, rowMbps, targetLabel } from "../format";
   import { t } from "../i18n";
   import { glance, ledger } from "../ledger";
   import { pause, resume, startService, switchMode } from "../actions";
@@ -225,7 +225,7 @@
                 <b>{u.name}</b>
                 <span class:wait={u.waiting && !u.boosted} class:first={first(u)}>{sub(u)}</span>
               </span>
-              <span class="mb num" aria-live="off">{mbps(u.bps)}</span>
+              <span class="mb num" aria-live="off">{u.bps > 0 ? rowMbps(u.bps) : ""}</span>
               <BoostButton target={u.target} name={u.name} boosted={u.boosted} disabled={!connected} />
             </li>
           {/each}

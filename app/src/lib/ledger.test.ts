@@ -55,6 +55,17 @@ describe("ledger", () => {
     expect(members.find((m) => m.name === "Brave")?.bps).toBeCloseTo(0.4 * M);
   });
 
+  it("does not show a 0 Mbps ghost browser row when a site rule covers all its traffic", () => {
+    const onlyYoutube: Rule[] = [rules[0]!];
+    const d: DirStats = {
+      shaped_bps: 23 * M,
+      classes: [{ name: "site:youtube", bps: 5 * M, drops: 0, queued_bytes: 0, live: true }],
+      families: [{ family: "brave", name: "Brave", bps: 5 * M, unidentified_bps: 0, live: true }],
+      sites: [{ site: "youtube", name: "YouTube", family: "brave", bps: 5 * M }],
+    };
+    expect(membersOf(d, onlyYoutube)).toEqual([]);
+  });
+
   it("names raw-exe apps as people read them, not as file names", () => {
     const d = busy();
     d.families.push({
